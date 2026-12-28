@@ -3,7 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, Braces, Database, Downlo
 import { motion, useReducedMotion } from 'motion/react'
 import SeedStage from './SeedStage'
 import { useWorkflowMotion } from './workflowMotion'
-import { copy, repository, type Language, type PageCopy } from './copy'
+import { copy, localePaths, repository, socialLocales, type Language, type PageCopy } from './copy'
 
 const shell = 'mx-auto w-full max-w-[1440px] px-5 sm:px-9 lg:px-14 xl:px-[72px]'
 const button = 'inline-flex min-h-12 items-center justify-center gap-2.5 rounded-[10px] px-5 text-sm font-semibold transition-colors'
@@ -23,11 +23,25 @@ function Brand({ title }: { title: string }) {
   </a>
 }
 
+function pageLanguage(): Language {
+  return /\/en(?:\/(?:index\.html)?)?$/.test(location.pathname) ? 'en' : 'fr'
+}
+
+function languagePath(language: Language) {
+  const directory = location.pathname.replace(/\/index\.html$/, '/')
+  const root = pageLanguage() === 'en' ? directory.replace(/\/en\/?$/, '/') : directory
+  return `${root.endsWith('/') ? root : `${root}/`}${localePaths[language]}`
+}
+
 type NavigationProps = { t: PageCopy; language: Language; setLanguage: (language: Language) => void }
 
 function LanguageSwitcher({ t, language, setLanguage }: NavigationProps) {
   return <div role="group" aria-label={t.language} className="inline-flex shrink-0 items-center rounded-[10px] border border-line bg-white/70">
-    {(['fr', 'en'] as const).map(option => <button key={option} type="button" lang={option} aria-label={option === 'fr' ? 'Français' : 'English'} aria-pressed={language === option} onClick={() => setLanguage(option)} className={`grid min-h-11 min-w-11 cursor-pointer place-items-center rounded-[9px] px-2 text-sm font-bold transition-colors ${option === language ? 'bg-[#e4eee4] text-brand' : 'text-muted hover:bg-[#eef3ed]'}`}>{option.toUpperCase()}</button>)}
+    {(['fr', 'en'] as const).map(option => <a key={option} href={languagePath(option)} hrefLang={option} lang={option} aria-label={option === 'fr' ? 'Français' : 'English'} aria-current={language === option ? 'page' : undefined} onClick={event => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      setLanguage(option)
+    }} className={`grid min-h-11 min-w-11 place-items-center rounded-[9px] px-2 text-sm font-bold transition-colors ${option === language ? 'bg-[#e4eee4] text-brand' : 'text-muted hover:bg-[#eef3ed]'}`}>{option.toUpperCase()}</a>)}
   </div>
 }
 
@@ -142,16 +156,35 @@ function Documentation({ t }: { t: PageCopy }) {
 }
 
 export default function App() {
-  const [language, setLanguage] = useState<Language>(() => {
-    try { return sessionStorage.getItem('kadipy-language') === 'en' ? 'en' : 'fr' } catch { return 'fr' }
-  })
+  const [language, setLanguage] = useState(pageLanguage)
   const t = copy[language]
-  const navigation = { t, language, setLanguage }
+  const navigation: NavigationProps = { t, language, setLanguage: next => {
+    if (next === language) return
+    history.pushState(null, '', languagePath(next) + location.search + location.hash)
+    setLanguage(next)
+  } }
+  useEffect(() => {
+    const onPopState = () => setLanguage(pageLanguage())
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
   useEffect(() => {
     document.title = t.title
     document.documentElement.lang = language
-    document.querySelector('meta[name="description"]')?.setAttribute('content', t.meta)
-    try { sessionStorage.setItem('kadipy-language', language) } catch { /* The switcher still works in memory. */ }
+    const updateMeta = (attribute: 'name' | 'property', key: string, content: string) =>
+      document.querySelector(`meta[${attribute}="${key}"]`)?.setAttribute('content', content)
+    updateMeta('name', 'description', t.meta)
+    updateMeta('name', 'twitter:title', t.title)
+    updateMeta('name', 'twitter:description', t.meta)
+    updateMeta('property', 'og:title', t.title)
+    updateMeta('property', 'og:description', t.meta)
+    updateMeta('property', 'og:locale', socialLocales[language])
+    updateMeta('property', 'og:locale:alternate', socialLocales[language === 'fr' ? 'en' : 'fr'])
+    const canonical = document.querySelector<HTMLLinkElement>(`link[rel="alternate"][hreflang="${language}"]`)?.href
+    if (canonical) {
+      document.querySelector('link[rel="canonical"]')?.setAttribute('href', canonical)
+      updateMeta('property', 'og:url', canonical)
+    }
   }, [language, t])
   return <>
     <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:p-3">{t.skip}</a>

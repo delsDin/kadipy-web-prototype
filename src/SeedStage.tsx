@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Database, Pause, Play, ShieldCheck, Workflow } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { PageCopy } from './copy'
+import type { mountSeed } from './seedScene'
 
 const notes = [
   { icon: ShieldCheck, position: 'top-[18%] right-[4%] sm:right-[6%]', tone: 'bg-[#e3f0e4] text-brand' },
@@ -54,13 +55,17 @@ export default function SeedStage({ t }: { t: PageCopy['seed'] }) {
   const reduced = useReducedMotion()
   const stage = useRef<HTMLElement>(null)
   const host = useRef<HTMLDivElement>(null)
-  const sceneInput = useRef({ x: 0, y: 0, paused: false })
+  const sceneInput = useRef({ x: 0, y: 0 })
+  const scene = useRef<ReturnType<typeof mountSeed> | null>(null)
+  const pausedRef = useRef(false)
   const [desktop, setDesktop] = useState(false)
   const [inView, setInView] = useState(false)
+  const [hasEntered, setHasEntered] = useState(false)
+  const [tabVisible, setTabVisible] = useState(() => !document.hidden)
   const [paused, setPaused] = useState(false)
   const [ready, setReady] = useState(false)
   const allowMotion = desktop && !reduced
-  const active = allowMotion && inView && !paused
+  const active = allowMotion && inView && tabVisible && !paused
   useEffect(() => {
     const query = matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
     const update = () => setDesktop(query.matches)
@@ -70,20 +75,34 @@ export default function SeedStage({ t }: { t: PageCopy['seed'] }) {
   }, [])
   useEffect(() => {
     if (!allowMotion || !stage.current) return
-    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting))
+    const onVisibility = () => setTabVisible(!document.hidden)
+    onVisibility()
+    document.addEventListener('visibilitychange', onVisibility)
+    const observer = new IntersectionObserver(([entry]) => {
+      setInView(entry.isIntersecting)
+      if (entry.isIntersecting) setHasEntered(true)
+      else { sceneInput.current.x = 0; sceneInput.current.y = 0 }
+    })
     observer.observe(stage.current)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [allowMotion])
   useEffect(() => {
     const target = host.current
-    if (!allowMotion || !target) return
+    if (!allowMotion || !hasEntered || !target) return
     let canceled = false
-    let dispose: (() => void) | undefined
     void import('./seedScene').then(({ mountSeed }) => {
-      if (!canceled) dispose = mountSeed(target, setReady, sceneInput.current)
+      if (!canceled) scene.current = mountSeed(target, setReady, sceneInput.current, pausedRef.current)
     }).catch(() => { if (!canceled) setReady(false) })
-    return () => { canceled = true; dispose?.(); setReady(false) }
-  }, [allowMotion])
+    return () => {
+      canceled = true
+      scene.current?.dispose()
+      scene.current = null
+      setReady(false)
+    }
+  }, [allowMotion, hasEntered])
 
   return <figure ref={stage} aria-label={t.description} onPointerMove={event => {
     if (!active || event.pointerType !== 'mouse') return
@@ -104,7 +123,8 @@ export default function SeedStage({ t }: { t: PageCopy['seed'] }) {
       <span><span className="block text-sm leading-tight font-bold">{t.notes[i][0]}</span><span className="mt-0.5 hidden text-sm leading-tight text-muted min-[460px]:block">{t.notes[i][1]}</span></span>
     </motion.div>)}
     {allowMotion && <button type="button" aria-label={paused ? t.play : t.pause} title={paused ? t.play : t.pause} onClick={() => {
-      sceneInput.current.paused = !paused
+      pausedRef.current = !paused
+      scene.current?.setPaused(!paused)
       if (!paused) { sceneInput.current.x = 0; sceneInput.current.y = 0 }
       setPaused(!paused)
     }} className="absolute right-[6%] bottom-[3.5%] z-20 grid size-11 cursor-pointer place-items-center rounded-full border border-line bg-white/85 text-brand hover:bg-white">{paused ? <Play size={16} /> : <Pause size={16} />}</button>}
