@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import siteConfiguration from './.figma/make/site.json'
+import { copy, localePaths, socialLocales, type Language } from './src/copy'
 
 
 // Vite config — https://vitejs.dev/config/
@@ -17,6 +18,9 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: emitSourcemaps ? 'inline' : false,
       minify: !emitSourcemaps,
+      rolldownOptions: {
+        input: [path.resolve(__dirname, 'index.html'), path.resolve(__dirname, 'en/index.html')],
+      },
     },
     plugins: [
 react(),
@@ -103,21 +107,21 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
   const headEnd = config.customScripts?.headEnd ?? ''
   const bodyStart = config.customScripts?.bodyStart ?? ''
   const bodyEnd = config.customScripts?.bodyEnd ?? ''
-  const robotsTxt = config.robots?.index === false ? 'User-agent: *\nDisallow: /\n' : ''
+  const robotsTxt = config.robots?.index === false ? 'User-agent: *\nDisallow: /\n' : 'User-agent: *\nAllow: /\n'
+  // Set to the public landing-page root at deployment, not the asset or preview URL.
+  const siteUrl = readPublicSiteUrl(process.env.KADIPY_SITE_URL)
 
   return {
     name: 'figma-site-configuration',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!robotsTxt || req.url?.split('?')[0] !== '/robots.txt') return next()
+        if (req.url?.split('?')[0] !== '/robots.txt') return next()
 
         res.setHeader('Content-Type', 'text/plain; charset=utf-8')
         res.end(robotsTxt)
       })
     },
     generateBundle() {
-      if (!robotsTxt) return
-
       this.emitFile({
         type: 'asset',
         fileName: 'robots.txt',
@@ -136,7 +140,38 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
         result = replaceHtmlCommentSlot(result, 'figma:body-end', bodyEnd)
 
         const tags: HtmlTagDescriptor[] = []
-        if (description) {
+        const landing = html.includes('<!-- kadipy:metadata -->')
+        if (landing) {
+          const locale: Language = /<html lang="en">/.test(html) ? 'en' : 'fr'
+          const alternate = locale === 'fr' ? 'en' : 'fr'
+          const page = copy[locale]
+          result = replaceHtmlCommentSlot(result, 'kadipy:metadata', `<title>${escapeHtmlText(page.title)}</title>`)
+          tags.push(
+            { tag: 'meta', attrs: { name: 'description', content: page.meta }, injectTo: 'head' },
+            { tag: 'meta', attrs: { property: 'og:type', content: 'website' }, injectTo: 'head' },
+            { tag: 'meta', attrs: { property: 'og:site_name', content: 'KadiPy' }, injectTo: 'head' },
+            { tag: 'meta', attrs: { property: 'og:title', content: page.title }, injectTo: 'head' },
+            { tag: 'meta', attrs: { property: 'og:description', content: page.meta }, injectTo: 'head' },
+            { tag: 'meta', attrs: { property: 'og:locale', content: socialLocales[locale] }, injectTo: 'head' },
+            { tag: 'meta', attrs: { property: 'og:locale:alternate', content: socialLocales[alternate] }, injectTo: 'head' },
+            { tag: 'meta', attrs: { name: 'twitter:card', content: socialImage ? 'summary_large_image' : 'summary' }, injectTo: 'head' },
+            { tag: 'meta', attrs: { name: 'twitter:title', content: page.title }, injectTo: 'head' },
+            { tag: 'meta', attrs: { name: 'twitter:description', content: page.meta }, injectTo: 'head' },
+          )
+          if (siteUrl) {
+            const localizedUrl = (lang: Language) => new URL(localePaths[lang], siteUrl).href
+            tags.push(
+              { tag: 'link', attrs: { rel: 'canonical', href: localizedUrl(locale) }, injectTo: 'head' },
+              { tag: 'meta', attrs: { property: 'og:url', content: localizedUrl(locale) }, injectTo: 'head' },
+              ...(['fr', 'en', 'x-default'] as const).map((lang): HtmlTagDescriptor => ({
+                tag: 'link',
+                attrs: { rel: 'alternate', hreflang: lang, href: localizedUrl(lang === 'en' ? 'en' : 'fr') },
+                injectTo: 'head',
+              })),
+            )
+          }
+        }
+        if (description && !landing) {
           tags.push({ tag: 'meta', attrs: { name: 'description', content: description }, injectTo: 'head' })
         }
         if (config.robots?.index === false) {
@@ -145,18 +180,18 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
         if (favicon) {
           tags.push({ tag: 'link', attrs: { rel: 'icon', href: favicon }, injectTo: 'head' })
         }
-        if (title) {
+        if (title && !landing) {
           tags.push({ tag: 'meta', attrs: { property: 'og:title', content: title }, injectTo: 'head' })
         }
-        if (description) {
+        if (description && !landing) {
           tags.push({ tag: 'meta', attrs: { property: 'og:description', content: description }, injectTo: 'head' })
         }
         if (socialImage) {
           tags.push(
             { tag: 'meta', attrs: { property: 'og:image', content: socialImage }, injectTo: 'head' },
-            { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' }, injectTo: 'head' },
             { tag: 'meta', attrs: { name: 'twitter:image', content: socialImage }, injectTo: 'head' },
           )
+          if (!landing) tags.push({ tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' }, injectTo: 'head' })
         }
 
         if (googleAnalyticsId) {
@@ -222,6 +257,16 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
       },
     },
   }
+}
+
+function readPublicSiteUrl(value: string | undefined): URL | undefined {
+  if (!value) return undefined
+  const url = new URL(value)
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('KADIPY_SITE_URL must be a public HTTP(S) URL without credentials, a query, or a fragment.')
+  }
+  if (!url.pathname.endsWith('/')) url.pathname += '/'
+  return url
 }
 
 /**

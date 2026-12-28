@@ -1,6 +1,8 @@
 export const repository = 'https://github.com/delsDin/kadipy'
 const docs = 'https://delsDin.github.io/kadipy/latest/'
 export type Language = 'fr' | 'en'
+export const localePaths = { fr: '', en: 'en/' } satisfies Record<Language, string>
+export const socialLocales = { fr: 'fr_FR', en: 'en_US' } satisfies Record<Language, string>
 
 export const copy = {
   fr: {
@@ -9,7 +11,7 @@ export const copy = {
     home: 'Accueil KadiPy', menu: 'Navigation principale', footerMenu: 'Navigation de pied de page', language: 'Langue',
     overview: 'Présentation', workflow: 'Parcours', documentation: 'Documentation', about: 'À propos de KadiPy', contribute: 'Contribuer', top: 'Retour en haut', skip: 'Aller au contenu',
     tagline: 'Python open source pour la recherche agricole.',
-    badge: 'OPEN SOURCE · PYTHON · AGRICULTURE',
+    badge: 'CODE OUVERT · PYTHON · AGRICULTURE',
     heading: ['Données agricoles.', 'Mieux chercher.'],
     intro: 'KadiPy est une bibliothèque Python open source pour travailler avec les données agricoles du Bénin et d’Afrique de l’Ouest. Collectez, nettoyez et validez vos données pour une recherche reproductible.',
     explore: 'Explorer KadiPy', readDocs: 'Lire la documentation', facts: ['Bénin et Afrique de l’Ouest', 'Bibliothèque Python', 'Open source'],
