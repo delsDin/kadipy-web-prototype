@@ -1,1 +1,10 @@
-{}
+{
+  "description": "Explore KadiPy, an open-source Python library that helps researchers, agronomists, and data scientists organize and analyze agricultural data across Benin and West Africa.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
