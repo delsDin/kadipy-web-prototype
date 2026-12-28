@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Database, ShieldCheck, Workflow } from 'lucide-react'
+import { Database, Pause, Play, ShieldCheck, Workflow } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
+import type { PageCopy } from './copy'
 
 const notes = [
-  { name: 'Data validation', detail: 'Clean & consistent', icon: ShieldCheck, position: 'top-[18%] right-[4%] sm:right-[6%]', tone: 'bg-[#e3f0e4] text-brand' },
-  { name: 'Agricultural datasets', detail: 'Field & crop records', icon: Database, position: 'bottom-[25%] left-[3%] sm:left-[5%]', tone: 'bg-[#e3f0e4] text-brand' },
-  { name: 'Scientific workflows', detail: 'Built for research', icon: Workflow, position: 'bottom-[12%] right-[4%] sm:right-[7%]', tone: 'bg-[#f8eadd] text-[#984718]' },
+  { icon: ShieldCheck, position: 'top-[18%] right-[4%] sm:right-[6%]', tone: 'bg-[#e3f0e4] text-brand' },
+  { icon: Database, position: 'bottom-[26%] left-[3%] sm:left-[5%]', tone: 'bg-[#e3f0e4] text-brand' },
+  { icon: Workflow, position: 'bottom-[14%] right-[4%] sm:right-[7%]', tone: 'bg-[#f8eadd] text-[#984718]' },
 ]
 
 function SeedIllustration() {
@@ -29,7 +30,7 @@ function SeedIllustration() {
   </svg>
 }
 
-function Orbits({ reduced }: { reduced: boolean | null }) {
+function Orbits({ active }: { active: boolean }) {
   return <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 600 510" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <g stroke="#8caf99" strokeWidth="1" fill="none">
       <circle cx="300" cy="250" r="177" strokeDasharray="2 6" opacity=".6" />
@@ -39,9 +40,9 @@ function Orbits({ reduced }: { reduced: boolean | null }) {
       <path d="M300 49V87M300 413V451M73 250H116M484 250H527" strokeDasharray="3 5" />
       <path d="M103 165h12m-6-6v12m366 176h12m-6-6v12m-52-240h10m-5-5v10M172 374h10m-5-5v10" opacity=".75" />
     </g>
-    {[[144,125,3],[438,168,3],[100,293,2],[402,357,4],[343,102,2],[211,350,3],[488,296,3],[232,91,2],[376,414,2],[132,205,3],[503,224,2]].map(([x,y,r], i) => <motion.circle key={x} cx={x} cy={y} r={r} fill={i % 4 === 0 ? '#bd5d29' : '#56866a'} initial={false} animate={reduced ? undefined : { y: [-3, 4, -3] }} transition={{ duration: 4.5 + i*.3, repeat: Infinity, delay: i*.19, ease: 'easeInOut' }} />)}
+    {[[144,125,3],[438,168,3],[100,293,2],[402,357,4],[343,102,2],[211,350,3],[488,296,3],[232,91,2],[376,414,2],[132,205,3],[503,224,2]].map(([x,y,r], i) => <motion.circle key={x} cx={x} cy={y} r={r} fill={i % 4 === 0 ? '#bd5d29' : '#56866a'} initial={false} animate={active && i % 2 === 0 ? { y: [0, 3, 0, -3, 0] } : { y: 0 }} transition={active ? { duration: 6 + i*.3, repeat: Infinity, delay: i*.15, ease: 'easeInOut' } : { duration: 0 }} />)}
     <g transform="rotate(-30 300 250)">
-      <motion.g initial={false} animate={reduced ? undefined : { rotate: 360 }} style={{ transformOrigin: '300px 250px' }} transition={{ ease: 'linear', duration: 38, repeat: Infinity }}>
+      <motion.g initial={false} animate={{ rotate: active ? [0, 360] : 0 }} style={{ transformOrigin: '300px 250px' }} transition={active ? { ease: 'linear', duration: 64, repeat: Infinity } : { duration: 0 }}>
         <circle cx="300" cy="73" r="4" fill="#fff" stroke="#528364" strokeWidth="1.2" />
         <circle cx="300" cy="427" r="3" fill="#bb602d" />
       </motion.g>
@@ -49,34 +50,64 @@ function Orbits({ reduced }: { reduced: boolean | null }) {
   </svg>
 }
 
-export default function SeedStage() {
+export default function SeedStage({ t }: { t: PageCopy['seed'] }) {
   const reduced = useReducedMotion()
+  const stage = useRef<HTMLElement>(null)
   const host = useRef<HTMLDivElement>(null)
+  const sceneInput = useRef({ x: 0, y: 0, paused: false })
+  const [desktop, setDesktop] = useState(false)
+  const [inView, setInView] = useState(false)
+  const [paused, setPaused] = useState(false)
   const [ready, setReady] = useState(false)
+  const allowMotion = desktop && !reduced
+  const active = allowMotion && inView && !paused
+  useEffect(() => {
+    const query = matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)')
+    const update = () => setDesktop(query.matches)
+    update()
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    if (!allowMotion || !stage.current) return
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting))
+    observer.observe(stage.current)
+    return () => observer.disconnect()
+  }, [allowMotion])
   useEffect(() => {
     const target = host.current
-    if (reduced || !target) return
+    if (!allowMotion || !target) return
     let canceled = false
     let dispose: (() => void) | undefined
     void import('./seedScene').then(({ mountSeed }) => {
-      if (!canceled) dispose = mountSeed(target, setReady)
+      if (!canceled) dispose = mountSeed(target, setReady, sceneInput.current)
     }).catch(() => { if (!canceled) setReady(false) })
     return () => { canceled = true; dispose?.(); setReady(false) }
-  }, [reduced])
+  }, [allowMotion])
 
-  return <figure aria-label="An illustrated seed surrounded by data validation, agricultural datasets, and scientific workflows" className="relative isolate mx-auto aspect-[1.04] w-full max-w-[660px] overflow-hidden rounded-[22px] border border-[#d5e1d5] bg-[#e8f0e5] shadow-[0_15px_40px_#29493510] sm:aspect-[1.15] sm:rounded-[29px]">
+  return <figure ref={stage} aria-label={t.description} onPointerMove={event => {
+    if (!active || event.pointerType !== 'mouse') return
+    const box = event.currentTarget.getBoundingClientRect()
+    sceneInput.current.x = (event.clientX - box.left) / box.width * 2 - 1
+    sceneInput.current.y = (event.clientY - box.top) / box.height * 2 - 1
+  }} onPointerLeave={() => { sceneInput.current.x = 0; sceneInput.current.y = 0 }} className="relative isolate mx-auto aspect-[1.04] w-full max-w-[660px] overflow-hidden rounded-[22px] border border-[#d5e1d5] bg-[#e8f0e5] shadow-[0_15px_40px_#29493510] sm:aspect-[1.15] sm:rounded-[29px]">
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_51%_46%,#f7faf2_5%,transparent_70%),linear-gradient(#a5bea236_1px,transparent_1px),linear-gradient(90deg,#a5bea236_1px,transparent_1px)] [background-size:100%_100%,29px_29px,29px_29px]" />
     <div aria-hidden="true" className="absolute inset-3 rounded-[15px] border border-[#d5e1d1] sm:inset-4 sm:rounded-[19px]" />
-    <div className="absolute top-[6%] left-[6%] z-10 flex items-center gap-2 font-mono text-xs tracking-[.08em] text-brand"><span className="size-1.5 rounded-full bg-[#ea5b0c]" /> THE KADIPY SEED</div>
-    <div aria-hidden="true" className="absolute top-[6%] right-[6%] z-10 font-mono text-xs tracking-[.08em] text-muted">FIG. 01</div>
-    <Orbits reduced={reduced} />
+    <div className="absolute top-[6%] left-[6%] z-10 flex items-center gap-2 font-mono text-xs tracking-[.08em] text-brand"><span className="size-1.5 rounded-full bg-[#ea5b0c]" /> {t.title}</div>
+    <div aria-hidden="true" className="absolute top-[6%] right-[6%] z-10 font-mono text-xs tracking-[.08em] text-muted">{t.figure}</div>
+    <Orbits active={active} />
     <div aria-hidden="true" className="absolute top-[73%] left-[34%] h-[8%] w-[33%] rounded-[100%] bg-[#42634a]/25 blur-[13px]" />
     <div aria-hidden="true" className={`pointer-events-none absolute inset-[9%_12%_10%] transition-opacity duration-700 ${ready ? 'opacity-0' : 'opacity-100'}`}><SeedIllustration /></div>
     <div aria-hidden="true" ref={host} className={`pointer-events-none absolute inset-0 transition-opacity duration-700 [&_canvas]:block ${ready ? 'opacity-100' : 'opacity-0'}`} />
-    {notes.map(({ name, detail, icon: Icon, position, tone }, i) => <motion.div key={name} initial={false} animate={reduced ? undefined : { y: [0, i % 2 ? 5 : -5, 0] }} transition={{ duration: 6 + i, delay: i*.4, repeat: Infinity, ease: 'easeInOut' }} className={`absolute z-10 flex items-center gap-1.5 rounded-[10px] border border-white/90 bg-[#fcfefa]/92 p-1.5 shadow-[0_7px_23px_#17361f16] backdrop-blur-sm sm:gap-2.5 sm:rounded-[13px] sm:p-2.5 sm:pr-3.5 ${position}`}>
+    {notes.map(({ icon: Icon, position, tone }, i) => <motion.div key={i} initial={false} animate={active ? { y: [0, i % 2 ? 3 : -3, 0] } : { y: 0 }} transition={active ? { duration: 8 + i, delay: i*.4, repeat: Infinity, ease: 'easeInOut' } : { duration: 0 }} className={`absolute z-10 flex max-w-[82%] items-center gap-1.5 rounded-[10px] border border-white/90 bg-[#fcfefa]/92 p-1.5 shadow-[0_7px_23px_#17361f16] backdrop-blur-sm sm:gap-2.5 sm:rounded-[13px] sm:p-2.5 sm:pr-3.5 ${position}`}>
       <span className={`grid size-7 shrink-0 place-items-center rounded-[7px] sm:size-9 ${tone}`}><Icon size={16} strokeWidth={1.75} /></span>
-      <span><span className="block text-sm leading-tight font-bold">{name}</span><span className="mt-0.5 hidden text-sm leading-tight text-muted min-[460px]:block">{detail}</span></span>
+      <span><span className="block text-sm leading-tight font-bold">{t.notes[i][0]}</span><span className="mt-0.5 hidden text-sm leading-tight text-muted min-[460px]:block">{t.notes[i][1]}</span></span>
     </motion.div>)}
-    <figcaption className="absolute bottom-[5.5%] left-[6%] flex items-center gap-1.5 font-mono text-xs tracking-[.06em] text-muted"><span className="h-px w-4 bg-[#789883]" /> DATA, ROOTED IN THE FIELD</figcaption>
+    {allowMotion && <button type="button" aria-label={paused ? t.play : t.pause} title={paused ? t.play : t.pause} onClick={() => {
+      sceneInput.current.paused = !paused
+      if (!paused) { sceneInput.current.x = 0; sceneInput.current.y = 0 }
+      setPaused(!paused)
+    }} className="absolute right-[6%] bottom-[3.5%] z-20 grid size-11 cursor-pointer place-items-center rounded-full border border-line bg-white/85 text-brand hover:bg-white">{paused ? <Play size={16} /> : <Pause size={16} />}</button>}
+    <figcaption className={`absolute bottom-[5.5%] left-[6%] flex items-center gap-1.5 font-mono text-xs tracking-[.06em] text-muted ${allowMotion ? 'right-[25%]' : 'right-[6%]'}`}><span className="h-px w-4 shrink-0 bg-[#789883]" /> {t.caption}</figcaption>
   </figure>
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 function createSeedGeometry() {
-  const geometry = new THREE.SphereGeometry(1, 144, 128)
+  const geometry = new THREE.SphereGeometry(1, 112, 96)
   const points = geometry.attributes.position
   const colors: number[] = []
   const dark = new THREE.Color('#3a643c')
@@ -30,9 +30,9 @@ function createSeedGeometry() {
   return geometry
 }
 
-export function mountSeed(host: HTMLElement, onReady: (ready: boolean) => void) {
+export function mountSeed(host: HTMLElement, onReady: (ready: boolean) => void, input: { x: number; y: number; paused: boolean }) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
   renderer.setClearColor(0x000000, 0)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.05
@@ -40,16 +40,16 @@ export function mountSeed(host: HTMLElement, onReady: (ready: boolean) => void) 
   const camera = new THREE.OrthographicCamera(-3, 3, 2.35, -2.35, .1, 20)
   camera.position.z = 8
   const geometry = createSeedGeometry()
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .64 })
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .58 })
   const seed = new THREE.Mesh(geometry, material)
   const tilt = new THREE.Group()
   tilt.rotation.z = -.63
   tilt.position.y = .13
   tilt.add(seed)
-  scene.add(tilt, new THREE.HemisphereLight('#fff4d8', '#6d9271', 1.4))
-  const key = new THREE.DirectionalLight('#fff2c9', 2.25)
-  key.position.set(-3, 5, 5)
-  const fill = new THREE.DirectionalLight('#d9f0da', 1.1)
+  scene.add(tilt, new THREE.HemisphereLight('#fff4dd', '#739173', 1.15))
+  const key = new THREE.DirectionalLight('#fff2d5', 2.45)
+  key.position.set(-3.5, 5, 4)
+  const fill = new THREE.DirectionalLight('#e3f3d4', 1.28)
   fill.position.set(3, 2, -4)
   scene.add(key, fill)
   host.append(renderer.domElement)
@@ -63,6 +63,7 @@ export function mountSeed(host: HTMLElement, onReady: (ready: boolean) => void) 
     camera.right = vertical * w / h
     camera.updateProjectionMatrix()
     renderer.setSize(w, h)
+    if (!lost) renderer.render(scene, camera)
   }
   const contextLost = (event: Event) => { event.preventDefault(); lost = true; onReady(false) }
   const contextRestored = () => { lost = false; resize(); renderer.render(scene, camera); onReady(true) }
@@ -73,20 +74,24 @@ export function mountSeed(host: HTMLElement, onReady: (ready: boolean) => void) 
   size.observe(host)
   intersection.observe(host)
   resize()
-  renderer.render(scene, camera)
   onReady(true)
   let frame = 0
   let elapsed = 0
   let last = performance.now()
+  let x = 0, y = 0
   const animate = (now: number) => {
     frame = requestAnimationFrame(animate)
-    const delta = Math.min(now - last, 40)
+    if (now - last < 31) return
+    const delta = Math.min(now - last, 48)
     last = now
-    if (!visible || lost) return
+    if (!visible || lost || input.paused) return
     elapsed += delta
-    seed.rotation.y = .18 + elapsed * .000145
-    seed.rotation.x = .09 + Math.sin(elapsed * .00065) * .10
-    tilt.position.y = .13 + Math.sin(elapsed * .00102) * .10
+    x = THREE.MathUtils.damp(x, input.x, 4.5, delta / 1000)
+    y = THREE.MathUtils.damp(y, input.y, 4.5, delta / 1000)
+    seed.rotation.y = .18 + elapsed * .000103 + x * .2
+    seed.rotation.x = .09 + Math.sin(elapsed * .00065) * .07 + y * .13
+    tilt.position.x = x * .11
+    tilt.position.y = .13 + Math.sin(elapsed * .00102) * .07 - y * .12
     renderer.render(scene, camera)
   }
   frame = requestAnimationFrame(animate)
